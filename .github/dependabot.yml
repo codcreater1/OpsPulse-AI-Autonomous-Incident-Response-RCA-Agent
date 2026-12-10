@@ -18,6 +18,10 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    groups:
+      # CodeQL's init and analyze must be the same version, so they are updated in one pull request.
+      codeql-action:
+        patterns: ["github/codeql-action*"]
   - package-ecosystem: docker
     directory: /
     schedule:

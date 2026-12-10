@@ -5,6 +5,11 @@ All notable changes are listed here. Versions of behaviour-critical components a
 
 ## [Unreleased]
 
+### Fixed
+- The `Security` workflow was red on `main`: Dependabot updated `github/codeql-action/analyze` to 4.39.5 on its own while
+  `init` stayed at 4.39.1, and CodeQL refuses mixed versions. Both are on 4.39.5, Dependabot now groups them into one
+  pull request, and a workflow test fails if the pins ever differ again.
+
 ### Tests
 - `.env.example` was missing two settings the application reads (`WORKER_LIVENESS_FILE`, `CONSOLE_DEMO_KEY`); both are listed
   now, with what they do. New `tests/unit/test_env_example.py` fails when a setting is read by `src/config.py` but absent from the
