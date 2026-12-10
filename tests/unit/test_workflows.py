@@ -58,3 +58,15 @@ def test_runner_image_is_a_pinned_version_not_latest():
             assert re.fullmatch(r"ubuntu-\d\d\.\d\d|macos-\d\d", str(job["runs-on"])), (
                 f"{path.name}:{name} runs on {job['runs-on']}"
             )
+
+
+def test_all_codeql_action_steps_run_the_same_version():
+    # CodeQL refuses a run whose steps differ ("Loaded a configuration file for version '4.39.1', but running version
+    # '4.39.5'"): Dependabot once bumped `analyze` alone and the Security workflow stayed red on main.
+    pins = {
+        step["uses"].split("@")[1]
+        for path in WORKFLOWS
+        for step in _steps(yaml.safe_load(path.read_text(encoding="utf-8")))
+        if step.get("uses", "").startswith("github/codeql-action/")
+    }
+    assert len(pins) == 1, f"pin every github/codeql-action step to one commit, found: {sorted(pins)}"
