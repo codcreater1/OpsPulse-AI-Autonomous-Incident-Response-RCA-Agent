@@ -12,3 +12,29 @@ def worth_retrying(report: SandboxReport) -> bool:
         return True
     reproduction = report.reproduction
     return reproduction is not None and reproduction.status == "reproduced_not_fixed"
+
+
+MAX_FEEDBACK_CHARS = 4000
+MAX_LISTED_TESTS = 20
+MAX_TEST_ID_CHARS = 120
+
+
+def describe_failure(report: SandboxReport) -> str:
+    """What the failing run said, for the prompt. The output was produced by code we do not control: the caller must
+    present it as untrusted data. (It is already redacted by the sandbox.)"""
+    reproduction = report.reproduction
+    if report.status != "regression" and reproduction is not None:
+        summary, run = f"reproduction test: {reproduction.summary}", reproduction.after
+    else:
+        summary, run = f"repository tests: {report.summary}", report.after
+    lines = [summary]
+    failed = run.failed if run else ()
+    if failed:
+        lines.append("failing tests:")
+        lines += [f"- {test_id[:MAX_TEST_ID_CHARS]}" for test_id in failed[:MAX_LISTED_TESTS]]
+        if len(failed) > MAX_LISTED_TESTS:
+            lines.append(f"- ... and {len(failed) - MAX_LISTED_TESTS} more")
+    head = "\n".join(lines) + "\nend of the test output:\n"
+    output = run.output_tail if run else ""
+    room = max(MAX_FEEDBACK_CHARS - len(head), 0)
+    return head + (output[-room:] if room else "")

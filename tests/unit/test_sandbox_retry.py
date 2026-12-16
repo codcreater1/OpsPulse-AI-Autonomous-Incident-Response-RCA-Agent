@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.agent.sandbox_retry import worth_retrying
+from src.agent.sandbox_retry import MAX_FEEDBACK_CHARS, describe_failure, worth_retrying
 from src.config import Settings
 from src.integrations.sandbox import ReproductionReport, SandboxReport, SandboxRun
 
@@ -57,3 +57,44 @@ def test_a_patch_shown_not_to_work_is_retried(first):
 )
 def test_nothing_else_is_retried(first):
     assert worth_retrying(first) is False
+
+
+# ------------------------------------------------------------------ what the model is shown
+
+
+def test_the_model_sees_the_verdict_the_failing_tests_and_the_output():
+    text = describe_failure(
+        report("regression", after=run(1, "E   KeyError: 'name'", ["tests/test_app.py::test_name"]))
+    )
+    assert "summary regression" in text
+    assert "tests/test_app.py::test_name" in text
+    assert "E   KeyError: 'name'" in text
+
+
+def test_a_reproduction_that_still_fails_is_shown_with_its_own_output():
+    first = SandboxReport(
+        "no_regression",
+        "tests pass both before and after the patch",
+        "abc123",
+        run(0),
+        run(0, "12 passed"),
+        ReproductionReport(
+            "reproduced_not_fixed", "still raises KeyError", "tests/t.py", run(1), run(1, "E   KeyError: 'id'")
+        ),
+    )
+    text = describe_failure(first)
+    assert "still raises KeyError" in text and "E   KeyError: 'id'" in text
+    assert "12 passed" not in text  # the passing suite is noise here
+
+
+def test_only_the_first_failing_test_ids_are_listed():
+    ids = [f"tests/test_app.py::test_{n:03}" for n in range(60)]
+    text = describe_failure(report("regression", after=run(1, "", ids)))
+    assert "test_000" in text and "test_059" not in text
+    assert "40 more" in text
+
+
+def test_the_text_is_bounded_and_keeps_the_end_of_the_output():
+    text = describe_failure(report("regression", after=run(1, "a" * 50_000 + "THE LAST LINE", ["x" * 5000])))
+    assert len(text) <= MAX_FEEDBACK_CHARS
+    assert text.endswith("THE LAST LINE")
