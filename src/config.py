@@ -202,6 +202,9 @@ class Settings:
     )
     sandbox_memory_mb: int = field(default_factory=lambda: int(_number(("SANDBOX_MEMORY_MB",), 512, int, 128, 8192)))
     sandbox_max_repo_mb: int = field(default_factory=lambda: int(_number(("SANDBOX_MAX_REPO_MB",), 50, int, 1, 500)))
+    # When the sandbox shows that the patch breaks tests (or does not fix the reproduction test), give the model the
+    # test output and one more attempt. Costs one more model call and one more sandbox run.
+    sandbox_retry_enabled: bool = field(default_factory=lambda: _bool("SANDBOX_RETRY_ENABLED", False))
 
     # --- Inbound integrations ---
     sentry_client_secret: str = field(default_factory=lambda: _env("SENTRY_CLIENT_SECRET"))

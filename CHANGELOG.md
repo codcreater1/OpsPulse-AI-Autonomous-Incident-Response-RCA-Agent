@@ -5,6 +5,11 @@ All notable changes are listed here. Versions of behaviour-critical components a
 
 ## [Unreleased]
 
+### Added
+- `SANDBOX_RETRY_ENABLED` (off by default): when the sandbox shows that a patch breaks tests or does not fix the
+  reproduction test, the model sees the failing output and gets one more attempt. The second patch is kept only if it
+  passes the quality gate and does better in the same sandbox, judged by the first attempt's reproduction test.
+
 ### Fixed
 - The `Security` workflow was red on `main`: Dependabot updated `github/codeql-action/analyze` to 4.39.5 on its own while
   `init` stayed at 4.39.1, and CodeQL refuses mixed versions. Both are on 4.39.5, Dependabot now groups them into one

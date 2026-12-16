@@ -126,6 +126,21 @@ the final wording of the rule, 4 of 6 pilot runs and 1 of 2 control runs ended `
 been shown. Small numbers, one model. **The model wrote both the test and the fix**, so a green pair means the fix does what
 the model meant, not that what it meant is right; the reviewer reads the test like any other claim.
 
+### A second attempt when the tests say no
+
+With `SANDBOX_RETRY_ENABLED=true` (off by default) a patch that breaks tests, or that leaves the reproduction test
+failing, is not the end: the model is shown the failing test output, in a block marked as untrusted data, and may write
+**one** more patch. That patch replaces the first only if all of this holds:
+
+- it passes the same quality gate;
+- it is run in the same sandbox, against the same commit, and the verdict is good (no new failures);
+- if the incident had been reproduced, the **first** attempt's reproduction test now passes. A test written for the
+  second attempt is ignored, so the model cannot write itself an easier one.
+
+Otherwise the first patch and its verdict stand, with a note that a second attempt was made. Nothing else changes: the
+reviewer approves a specific patch by its SHA-256, and the sandbox summary says when that patch is the second one. It
+costs one more model call and one more sandbox run, only for incidents whose first patch failed.
+
 ## Analysing the code that actually failed
 
 The code that crashed in production is the code that was *deployed*, which may not be the default branch head (a hotfix

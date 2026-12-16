@@ -59,3 +59,15 @@ def build_graph(
     graph.add_conditional_edges("analyze_root_cause", route_after_analysis)
     graph.add_conditional_edges("evaluate_analysis", route_after_evaluation)
     return graph.compile()
+
+
+def build_retry_graph(model_factory: ModelFactory | None = None) -> CompiledStateGraph[Any, Any, Any, Any]:
+    """One analysis attempt and one pass through the quality gate, with no loop: used for the optional second attempt
+    after a sandboxed test run has shown the accepted patch not to work."""
+    graph: StateGraph[IncidentState, None, IncidentState, IncidentState] = StateGraph(IncidentState)
+    graph.add_node("analyze_root_cause", make_analyze_root_cause(model_factory))  # type: ignore[arg-type]
+    graph.add_node("evaluate_analysis", evaluate_analysis)
+    graph.add_edge(START, "analyze_root_cause")
+    graph.add_conditional_edges("analyze_root_cause", route_after_analysis)
+    graph.add_edge("evaluate_analysis", END)
+    return graph.compile()

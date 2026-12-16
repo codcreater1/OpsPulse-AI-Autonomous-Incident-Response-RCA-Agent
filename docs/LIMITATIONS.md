@@ -85,6 +85,10 @@ provider failures excluded from every rate).
   Docker daemon", green on `main` at commit `3564d2b`). With no network the image must already contain the repository's
   dependencies, otherwise the report says `error`. A passing run still does not prove the fix is
   right.
+- **Whether the second attempt helps is not measured.** `SANDBOX_RETRY_ENABLED` is tested with scripted model replies, and
+  once against real Docker runs (a patch that really breaks a test, then one that does not). No live model has been
+  evaluated with it, so there is no claim that it raises the share of good patches. A model that sees failing tests can
+  also fit its patch to them; the reviewer still has to read the diff.
 - **No statistical claim.** There is no confidence interval anywhere, because the samples are too small for one.
 - **The audit chain detects partial tampering, not a determined administrator.** Proposals and decisions are chained by
   SHA-256 per incident and cross-checked against the approval rows, so editing or deleting an entry, or changing a status

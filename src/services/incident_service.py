@@ -35,7 +35,7 @@ from langgraph.graph.state import CompiledStateGraph
 from sqlalchemy.exc import SQLAlchemyError
 
 from src import metrics
-from src.agent.graph import build_graph
+from src.agent.graph import build_graph, build_retry_graph
 from src.agent.parsing import compute_fingerprint
 from src.agent.reproduction import ReproductionSpec, expected_error_name
 from src.agent.state import IncidentState, initial_state
@@ -45,10 +45,11 @@ from src.errors import TRANSIENT_CATEGORIES, ErrorCategory
 from src.integrations import github
 from src.integrations.notify import notify_incident
 from src.integrations.observability import build_run_config, flush_traces, incident_trace
-from src.integrations.sandbox import run_patch_in_sandbox
+from src.integrations.sandbox import SandboxReport, run_patch_in_sandbox
 from src.logging_config import incident_id_var, redact, request_id_var
 from src.services import remediation_service
 from src.services.remediation_service import ApprovalForbiddenError, ProposedFix, RemediationOutcome
+from src.services.sandbox_retry import second_attempt
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +69,11 @@ class IncidentNotFoundError(LookupError):
 @lru_cache(maxsize=1)
 def get_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
     return build_graph(github.fetch_source_context, repositories.find_similar_incidents)
+
+
+@lru_cache(maxsize=1)
+def get_retry_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
+    return build_retry_graph()
 
 
 def _without_nul(text: str) -> str:
@@ -306,26 +312,15 @@ def _run(
         iterations=final["iterations"],
     )
     if final["quality_gate_passed"]:
+        report = None
+        if settings.sandbox_enabled and final["suggested_patch"] and final["affected_file"]:
+            final, report = _test_patch(incident_id, fingerprint, final, claim_token)
         fix = _fix_from_state(incident_id, fingerprint, final)
         # Only this service writes `sandbox`; never trust a key of that name that came from the model.
-        fix = replace(fix, analysis={k: v for k, v in fix.analysis.items() if k != "sandbox"})
-        if settings.sandbox_enabled and fix.patch and fix.target_file:
-            report = run_patch_in_sandbox(
-                fix.repo_name, fix.target_file, fix.patch, reproduction=_reproduction_spec(final)
-            )
-            logger.info("sandbox run: %s", report.status)
-            fix = replace(fix, analysis={**fix.analysis, "sandbox": report.as_dict()})
-            _persist_or_raise(
-                incident_id,
-                claim_token=claim_token,
-                root_cause_analysis={
-                    **(final["root_cause_analysis"] or {}),
-                    "attempts": final["attempts"],
-                    "source_windows": source_windows(final),
-                    "source_revision": source_revision(final),
-                    "sandbox": report.as_dict(),
-                },
-            )
+        analysis = {k: v for k, v in fix.analysis.items() if k != "sandbox"}
+        if report is not None:
+            analysis["sandbox"] = report.as_dict()
+        fix = replace(fix, analysis=analysis)
         try:
             outcome = remediation_service.remediate(fix)
         except SQLAlchemyError as exc:
@@ -348,6 +343,42 @@ def _run(
         result["iterations"],
     )
     return result
+
+
+def _test_patch(
+    incident_id: uuid.UUID, fingerprint: str, final: IncidentState, claim_token: str | None
+) -> tuple[IncidentState, SandboxReport]:
+    """Run the accepted patch in the sandbox (and, if enabled, give a failing one a second attempt), then store the
+    patch that was kept together with its test result, before anyone is asked to approve it."""
+    spec = _reproduction_spec(final)  # fixed here: a second attempt is judged by the same reproduction test
+
+    def run_tests(state: IncidentState) -> SandboxReport:
+        report = run_patch_in_sandbox(
+            state["repo_name"],
+            cast(str, state["affected_file"]),
+            cast(str, state["suggested_patch"]),
+            reproduction=spec,
+        )
+        logger.info("sandbox run: %s", report.status)
+        return report
+
+    config = build_run_config(str(incident_id), final["repo_name"], fingerprint)
+    final, report = second_attempt(final, run_tests(final), get_retry_graph, run_tests, config)
+    _persist_or_raise(
+        incident_id,
+        claim_token=claim_token,
+        suggested_patch=final["suggested_patch"],
+        quality_score=final["quality_score"],
+        iterations=final["iterations"],
+        root_cause_analysis={
+            **(final["root_cause_analysis"] or {}),
+            "attempts": final["attempts"],
+            "source_windows": source_windows(final),
+            "source_revision": source_revision(final),
+            "sandbox": report.as_dict(),
+        },
+    )
+    return final, report
 
 
 def list_incidents(

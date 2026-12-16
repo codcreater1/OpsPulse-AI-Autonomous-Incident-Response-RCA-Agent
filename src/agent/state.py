@@ -46,6 +46,7 @@ class IncidentState(TypedDict):
     quality_gate_passed: bool
     iterations: int
     previous_feedback: str | None
+    sandbox_output: str | None  # set only for the optional second attempt after a failed sandbox run
     workflow_status: WorkflowStatus
     error: str | None
     error_category: str | None  # src/errors.py ErrorCategory value
@@ -76,6 +77,7 @@ def initial_state(
         quality_gate_passed=False,
         iterations=0,
         previous_feedback=None,
+        sandbox_output=None,
         workflow_status="running",
         error=None,
         error_category=None,
