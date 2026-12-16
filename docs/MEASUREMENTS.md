@@ -38,7 +38,7 @@ new `UnboundLocalError`.
 | Injected bugs in a real repository: correct fix file | 12 of 12 | 76-100 % | `evals/results/pilot-real-repo-*` |
 | Reproduction tests written by the model (injected bugs): reproduced and fixed | 4 of 6 | 30-90 % | `evals/results/REPRO-EVAL-2026-10-23.md` |
 | Reviewer memory: earlier rejection followed vs. repeated without it | 9 of 9 vs. 9 of 9 repeated | n/a (mechanism check on synthetic cases) | `evals/results/REVIEWER-MEMORY-2026-10-23.md` |
-| Sandbox against a real Docker daemon, opt-in tests | 9 of 9 pass on macOS; the Linux CI job runs the same file | n/a | `tests/integration/test_sandbox_docker.py` |
+| Sandbox against a real Docker daemon, opt-in tests | 10 of 10 pass on macOS; the Linux CI job runs the same file | n/a | `tests/integration/test_sandbox_docker.py` |
 
 ## What none of this establishes
 
