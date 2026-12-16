@@ -11,7 +11,8 @@ from src.agent.sandbox_retry import MAX_FEEDBACK_CHARS, describe_failure, is_imp
 from src.agent.state import initial_state
 from src.config import Settings
 from src.integrations.sandbox import ReproductionReport, SandboxReport, SandboxRun
-from tests.unit.factories import make_analysis
+from src.services.sandbox_retry import second_attempt
+from tests.unit.factories import GOOD_DIFF, make_analysis
 
 
 def test_the_retry_is_off_unless_asked_for(monkeypatch):
@@ -201,3 +202,131 @@ def test_the_retry_graph_makes_exactly_one_model_call_whatever_the_gate_says(rep
     assert "E   KeyError: 'name'" in model.prompts[0]
     assert final["iterations"] == 2
     assert "evaluation" in final["root_cause_analysis"]  # the second patch went through the same quality gate
+
+
+# ------------------------------------------------------------------ the second attempt as a whole
+
+OTHER_DIFF = GOOD_DIFF + "\n"
+
+
+def accepted(patch=GOOD_DIFF, **analysis):
+    return {
+        **initial_state("id", "boom", "", "o/r"),
+        "code_context": "1 | x",
+        "root_cause_analysis": {"reproduction_test": {"path": "tests/test_first.py", "content": "first"}, **analysis},
+        "suggested_patch": patch,
+        "quality_score": 0.9,
+        "quality_gate_passed": True,
+        "iterations": 1,
+        "workflow_status": "accepted",
+        "attempts": [{"iteration": 1, "latency_ms": 1000}],
+    }
+
+
+class FakeRetry:
+    """Stands in for the compiled retry graph and for the sandbox."""
+
+    def __init__(self, second_report=None, error=None, **changes):
+        self.second_report, self.error, self.changes = second_report, error, changes
+        self.invoked, self.tested = [], []
+
+    def invoke(self, state, config=None):
+        self.invoked.append(state)
+        if self.error:
+            raise self.error
+        return {
+            **state,
+            "suggested_patch": OTHER_DIFF,
+            "root_cause_analysis": {"reproduction_test": {"path": "tests/test_second.py", "content": "assert True"}},
+            "quality_score": 0.8,
+            "iterations": 2,
+            "workflow_status": "accepted",
+            "attempts": [*state["attempts"], {"iteration": 2, "latency_ms": 900}],
+            **self.changes,
+        }
+
+    def test(self, state):
+        self.tested.append(state["suggested_patch"])
+        return self.second_report
+
+    def run(self, final=None, first=None):
+        return second_attempt(final or accepted(), first or report("regression"), lambda: self, self.test)
+
+
+@pytest.fixture
+def enabled(set_settings):
+    set_settings(sandbox_retry_enabled=True, max_incident_seconds=300.0)
+
+
+def test_nothing_happens_while_the_setting_is_off(set_settings):
+    set_settings(sandbox_retry_enabled=False)
+    fake, final, first = FakeRetry(), accepted(), report("regression")
+    assert fake.run(final, first) == (final, first)
+    assert not fake.invoked
+
+
+def test_nothing_happens_when_the_first_patch_was_fine(enabled):
+    fake, final, first = FakeRetry(), accepted(), report("no_regression")
+    assert fake.run(final, first) == (final, first)
+    assert not fake.invoked
+
+
+def test_nothing_happens_when_the_model_time_budget_is_spent(enabled):
+    final = {**accepted(), "attempts": [{"iteration": 1, "latency_ms": 301_000}]}
+    fake = FakeRetry()
+    fake.run(final)
+    assert not fake.invoked
+
+
+def test_a_better_second_patch_replaces_the_first(enabled):
+    fake = FakeRetry(report("no_regression"))
+    state, result = fake.run()
+    assert state["suggested_patch"] == OTHER_DIFF and state["quality_score"] == 0.8
+    assert result.status == "no_regression"
+    assert "second patch" in result.summary and "first one failed" in result.summary
+
+
+def test_the_model_cannot_swap_the_reproduction_test_for_an_easier_one(enabled):
+    state, _ = FakeRetry(report("no_regression")).run()
+    assert state["root_cause_analysis"]["reproduction_test"]["content"] == "first"
+
+
+def test_a_second_patch_that_is_no_better_is_dropped(enabled):
+    fake = FakeRetry(report("regression"))
+    state, result = fake.run()
+    assert state["suggested_patch"] == GOOD_DIFF and state["quality_score"] == 0.9
+    assert result.status == "regression" and "no better" in result.summary
+
+
+def test_a_dropped_attempt_is_still_counted(enabled):
+    state, _ = FakeRetry(report("regression")).run()
+    assert state["iterations"] == 2 and len(state["attempts"]) == 2
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"quality_gate_passed": False},
+        {"suggested_patch": None},
+        {"workflow_status": "failed", "quality_gate_passed": True},
+    ],
+)
+def test_a_second_patch_the_gate_does_not_accept_is_never_run(enabled, changes):
+    fake = FakeRetry(report("no_regression"), **changes)
+    state, result = fake.run()
+    assert not fake.tested
+    assert state["suggested_patch"] == GOOD_DIFF and "quality gate" in result.summary
+
+
+def test_the_same_patch_again_is_not_run_again(enabled):
+    fake = FakeRetry(report("no_regression"), suggested_patch=GOOD_DIFF)
+    _, result = fake.run()
+    assert not fake.tested and "same patch" in result.summary
+
+
+def test_a_crash_in_the_second_attempt_leaves_the_first_result_standing(enabled):
+    final = accepted()
+    state, result = FakeRetry(error=RuntimeError("provider exploded")).run(final)
+    assert state == final
+    assert result.status == "regression" and "could not be completed" in result.summary
+    assert "exploded" not in result.summary
