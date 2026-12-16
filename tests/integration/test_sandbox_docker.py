@@ -228,3 +228,57 @@ def test_history_builder_runs_a_repository_in_the_isolated_container(tmp_path):
     case, _ = built
     assert "IndexError" in case["error_message"] and "/srv/pkg/mod.py" in case["stack_trace"]
     assert "/tmp/" not in case["stack_trace"] and "/private/" not in case["stack_trace"]
+
+
+# ------------------------------------------------------------------ the second attempt, against real runs
+
+
+def test_a_breaking_patch_is_retried_and_a_working_one_is_kept(configured, tmp_path, set_retry):
+    """Real verdicts drive the choice: the first patch really breaks a passing test, the second really does not. Only
+    the model is scripted."""
+    from src.agent.state import initial_state
+    from src.services.sandbox_retry import second_attempt
+
+    fixed = tmp_path / "fixed"
+    shutil.copytree(SERVICE, fixed, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
+    path = fixed / "inventory.py"
+    path.write_text(path.read_text(encoding="utf-8").replace(BAD, GOOD), encoding="utf-8")
+    breaking = _diff(path, GOOD, "    return STOCK.get(sku, 99)\n")
+    harmless = _diff(path, GOOD, GOOD.rstrip("\n") + "  # unknown items have no stock\n")
+
+    def run_tests(state):
+        return run_patch_in_sandbox(
+            "o/r", "inventory.py", state["suggested_patch"], snapshot=_snapshot(SERVICE, fixed=True)
+        )
+
+    seen = []
+
+    class ScriptedRetry:
+        def invoke(self, state, config=None):
+            seen.append(state["sandbox_output"])
+            return {**state, "suggested_patch": harmless, "iterations": 2, "workflow_status": "accepted"}
+
+    final = {
+        **initial_state("id", "boom", "", "o/r"),
+        "affected_file": "inventory.py",
+        "root_cause_analysis": {},
+        "suggested_patch": breaking,
+        "quality_gate_passed": True,
+        "iterations": 1,
+        "workflow_status": "accepted",
+    }
+    first = run_tests(final)
+    assert first.status == "regression", first
+
+    kept, report = second_attempt(final, first, ScriptedRetry, run_tests)
+    assert "failed" in seen[0]  # pytest's own output reached the second attempt
+    assert kept["suggested_patch"] == harmless
+    assert report.status == "no_regression" and "second patch" in report.summary, report
+
+
+@pytest.fixture
+def set_retry():
+    before = settings.sandbox_retry_enabled
+    object.__setattr__(settings, "sandbox_retry_enabled", True)
+    yield
+    object.__setattr__(settings, "sandbox_retry_enabled", before)
