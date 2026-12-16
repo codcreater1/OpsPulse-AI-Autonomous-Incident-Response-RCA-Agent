@@ -82,6 +82,10 @@ those tests did; it never says the fix is correct.
 | `regression` | tests that passed before fail after (also new failures in a suite that was already red) | the proposal goes to `needs_review`, no approval is offered |
 | `error` / `timeout` / `unavailable` | the container could not run the tests (missing pytest or dependency, over `SANDBOX_TIMEOUT_SECONDS`, no Docker) | fix the image or the limits; no test evidence exists |
 
+A summary that ends in `(second patch; the first one failed in the sandbox)` means `SANDBOX_RETRY_ENABLED` is on and the
+patch in front of you is the model's second try. One that ends in `a second patch ...` or `a second attempt ...` means
+the retry ran and was not used: you are looking at the first patch and its verdict.
+
 Test ids come from pytest's short summary, so the default `SANDBOX_COMMAND` (`python -m pytest -q -p no:cacheprovider`)
 runs the whole suite. Adding `-x` makes both runs stop at the same first failure and hides everything after it.
 
