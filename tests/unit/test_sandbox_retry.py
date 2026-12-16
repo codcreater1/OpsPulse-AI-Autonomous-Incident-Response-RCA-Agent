@@ -3,7 +3,7 @@
 import pytest
 
 from src.agent.prompts import build_rca_user_prompt
-from src.agent.sandbox_retry import MAX_FEEDBACK_CHARS, describe_failure, worth_retrying
+from src.agent.sandbox_retry import MAX_FEEDBACK_CHARS, describe_failure, is_improvement, worth_retrying
 from src.agent.state import initial_state
 from src.config import Settings
 from src.integrations.sandbox import ReproductionReport, SandboxReport, SandboxRun
@@ -126,3 +126,43 @@ def test_test_output_cannot_close_its_block():
 
 def test_a_new_incident_starts_without_sandbox_output():
     assert initial_state("id", "boom", "", "o/r")["sandbox_output"] is None
+
+
+# ------------------------------------------------------------------ whether the second patch is kept
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (report("regression"), report("fixes_failing_tests")),
+        (report("regression"), report("partly_fixed")),
+        (report("regression"), report("no_regression")),
+        (report("regression", "reproduced_and_fixed"), report("no_regression", "reproduced_and_fixed")),
+        (report("no_regression", "reproduced_not_fixed"), report("no_regression", "reproduced_and_fixed")),
+        (report("partly_fixed", "reproduced_not_fixed"), report("fixes_failing_tests", "reproduced_and_fixed")),
+    ],
+)
+def test_a_second_patch_that_does_better_is_kept(first, second):
+    assert is_improvement(first, second) is True
+
+
+@pytest.mark.parametrize("status", ["regression", "still_failing", "timeout", "error", "unavailable"])
+def test_a_second_patch_without_a_good_verdict_is_dropped(status):
+    assert is_improvement(report("regression"), report(status)) is False
+
+
+@pytest.mark.parametrize("reproduction", [None, "reproduced_not_fixed", "not_reproduced", "timeout", "error"])
+def test_a_reproduced_incident_must_be_shown_fixed_by_the_second_patch(reproduction):
+    first = report("no_regression", "reproduced_not_fixed")
+    assert is_improvement(first, report("no_regression", reproduction)) is False
+
+
+def test_the_second_patch_may_not_lose_what_the_first_one_fixed():
+    first = report("regression", "reproduced_and_fixed")
+    assert is_improvement(first, report("no_regression", "reproduced_not_fixed")) is False
+    first = report("fixes_failing_tests", "reproduced_not_fixed")
+    assert is_improvement(first, report("no_regression", "reproduced_and_fixed")) is False
+
+
+def test_runs_against_different_commits_are_not_compared():
+    assert is_improvement(report("regression"), report("no_regression", sha="def456")) is False

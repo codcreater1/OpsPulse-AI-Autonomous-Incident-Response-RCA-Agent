@@ -38,3 +38,18 @@ def describe_failure(report: SandboxReport) -> str:
     output = run.output_tail if run else ""
     room = max(MAX_FEEDBACK_CHARS - len(head), 0)
     return head + (output[-room:] if room else "")
+
+
+# Verdicts a second patch may be kept with, weakest first.
+_GOOD = ("no_regression", "partly_fixed", "fixes_failing_tests")
+
+
+def is_improvement(first: SandboxReport, second: SandboxReport) -> bool:
+    """True only if the second run is good on its own and gives up nothing the first run had shown."""
+    if second.commit_sha != first.commit_sha or second.status not in _GOOD:
+        return False
+    if first.status in _GOOD and _GOOD.index(second.status) < _GOOD.index(first.status):
+        return False
+    if first.reproduction is not None and first.reproduction.status.startswith("reproduced_"):
+        return second.reproduction is not None and second.reproduction.status == "reproduced_and_fixed"
+    return True
