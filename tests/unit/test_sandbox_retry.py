@@ -1,12 +1,17 @@
 """One more attempt after the sandbox shows a patch does not work: when it runs, what the model sees, what is kept."""
 
-import pytest
+import json
 
+import pytest
+from langchain_core.messages import AIMessage
+
+from src.agent.graph import build_retry_graph
 from src.agent.prompts import build_rca_user_prompt
 from src.agent.sandbox_retry import MAX_FEEDBACK_CHARS, describe_failure, is_improvement, worth_retrying
 from src.agent.state import initial_state
 from src.config import Settings
 from src.integrations.sandbox import ReproductionReport, SandboxReport, SandboxRun
+from tests.unit.factories import make_analysis
 
 
 def test_the_retry_is_off_unless_asked_for(monkeypatch):
@@ -166,3 +171,33 @@ def test_the_second_patch_may_not_lose_what_the_first_one_fixed():
 
 def test_runs_against_different_commits_are_not_compared():
     assert is_improvement(report("regression"), report("no_regression", sha="def456")) is False
+
+
+# ------------------------------------------------------------------ one pass through the model and the gate
+
+
+class CountingModel:
+    def __init__(self, reply):
+        self.reply, self.prompts = reply, []
+
+    def __call__(self, *_args, **_kwargs):
+        model = self
+
+        class Client:
+            def invoke(self, messages, config=None):
+                model.prompts.append(messages[-1].content)
+                return AIMessage(content=model.reply)
+
+        return Client()
+
+
+@pytest.mark.parametrize("reply", ["not json at all", json.dumps(make_analysis())])
+def test_the_retry_graph_makes_exactly_one_model_call_whatever_the_gate_says(reply, set_settings):
+    set_settings(max_analysis_iterations=5)
+    model = CountingModel(reply)
+    state = {**initial_state("id", "boom", "", "o/r"), "iterations": 1, "sandbox_output": "E   KeyError: 'name'"}
+    final = build_retry_graph(model).invoke(state)
+    assert len(model.prompts) == 1
+    assert "E   KeyError: 'name'" in model.prompts[0]
+    assert final["iterations"] == 2
+    assert "evaluation" in final["root_cause_analysis"]  # the second patch went through the same quality gate
