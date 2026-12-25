@@ -17,6 +17,13 @@ def test_links_between_pages_and_images_are_rewritten_for_the_site():
     assert "(images/a.jpg)" in out and "(changelog.md)" in out
 
 
+def test_html_images_are_rewritten_like_markdown_images():
+    text = '<source srcset="docs/images/a-dark.svg"><img src="docs/images/a-light.svg" alt="a"><img src="https://x.test/b.png">'
+    out = rewrite_links(text, "README.md", PAGES)
+    assert 'srcset="images/a-dark.svg"' in out and 'src="images/a-light.svg"' in out
+    assert 'src="https://x.test/b.png"' in out
+
+
 def test_relative_links_resolve_from_the_page_that_contains_them():
     assert "(../changelog.md)" in rewrite_links("[c](../../CHANGELOG.md)", "docs/adr/0001-gate.md", PAGES)
     assert "(runbook.md)" in rewrite_links("[r](RUNBOOK.md)", "docs/RUNBOOK.md", PAGES)
