@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "build" / "site-src"
 REPO_URL = "https://github.com/codcreater1/OpsPulse-AI-Autonomous-Incident-Response-RCA-Agent"
 LINK = re.compile(r"(\]\()([^)\s]+)(\))")
+HTML_IMAGE = re.compile(r'((?:src|srcset)=")([^"]+)(")')
 
 PAGES = {  # repo path -> site path
     "README.md": "index.md",
@@ -73,7 +74,7 @@ def rewrite_links(text: str, source: str, pages: dict[str, str]) -> str:
         kind = "tree" if not posixpath.splitext(repo_path)[1] else "blob"
         return f"{match.group(1)}{REPO_URL}/{kind}/main/{repo_path}{suffix}{match.group(3)}"
 
-    return LINK.sub(replace, text)
+    return HTML_IMAGE.sub(replace, LINK.sub(replace, text))
 
 
 def build(root: Path = ROOT, out: Path = OUT) -> list[str]:
