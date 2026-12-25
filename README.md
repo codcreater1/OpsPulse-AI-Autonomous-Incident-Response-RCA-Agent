@@ -1,19 +1,49 @@
+<div align="center">
+
 # OpsPulse AI
+
+**Finds the root cause of a crash, checks its own answer against the code, and asks a person before it touches anything.**
 
 [![CI](https://github.com/codcreater1/OpsPulse-AI-Autonomous-Incident-Response-RCA-Agent/actions/workflows/ci.yml/badge.svg)](https://github.com/codcreater1/OpsPulse-AI-Autonomous-Incident-Response-RCA-Agent/actions/workflows/ci.yml)
 [![Security](https://github.com/codcreater1/OpsPulse-AI-Autonomous-Incident-Response-RCA-Agent/actions/workflows/security.yml/badge.svg)](https://github.com/codcreater1/OpsPulse-AI-Autonomous-Incident-Response-RCA-Agent/actions/workflows/security.yml)
 [![Release](https://img.shields.io/github/v/release/codcreater1/OpsPulse-AI-Autonomous-Incident-Response-RCA-Agent)](https://github.com/codcreater1/OpsPulse-AI-Autonomous-Incident-Response-RCA-Agent/releases/latest)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue) ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-An AI assistant for production incidents: it finds the root cause of a crash, checks its own answer with a
-**deterministic quality gate**, and can propose a fix as a **draft pull request that a human must approve**. It never merges.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-hero-dark.svg">
+  <img src="docs/images/readme-hero-light.svg" alt="A crash goes to a model that writes a root cause. A quality gate made of plain code checks it and sends weak answers back. A reviewer approves or rejects, and only then a draft pull request opens." width="100%">
+</picture>
+
+</div>
+
+When a service crashes, OpsPulse reads the trace and the source code and writes a root-cause analysis with a
+proposed fix. A **deterministic quality gate** then checks the analysis: every quote must appear word for word in the
+code, and the patch must apply. A **draft pull request** opens only after a person has approved exactly that patch. It never
+merges.
 
 > **What it is not:** an autonomous bug fixer. The gate verifies that an analysis is well-formed and grounded in the code
 > that was actually retrieved, and that the patch applies. It does not prove the fix is correct.
 
----
+## What was measured
 
-![Review console: incident list (demo data, scripted model)](docs/images/console-list-light.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-results-dark.svg">
+  <img src="docs/images/readme-results-light.svg" alt="Results with 95 percent intervals. Quotes that exist word for word in the code: 21 of 21. Right file to fix for injected bugs: 12 of 12. Category of the root cause: 9 of 10. Accepted patches that pass the real test: 18 of 27." width="100%">
+</picture>
+
+The last line is the one that matters. On 20 real bug fixes from 6 libraries, **a third of the accepted patches failed the
+real regression test**. The gate keeps invented evidence out, but it cannot tell a right fix from a wrong one, and that is why a
+person decides. The bars are 95 % intervals: the samples are small.
+[All measurements](docs/MEASUREMENTS.md) · [What is proven and what is not](docs/LIMITATIONS.md)
+
+## The review console
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/console-approval-dark.png">
+  <img src="docs/images/console-approval-light.png" alt="Review console: evidence, patch and the approve or reject decision (demo data, scripted model)" width="100%">
+</picture>
+
+<sub>Demo data with a scripted model. You can open this console yourself in two minutes:</sub>
 
 ## Try it in two minutes
 
